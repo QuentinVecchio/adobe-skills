@@ -54,16 +54,20 @@
  * Exit: 0 all assertions + sanity pass, 1 fail, 2 setup error,
  *       3 bot challenge / blocked live target (fail loud, never probed).
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFile, writeFile, mkdir, access } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 // live-session.mjs lives in the diff skill's scripts dir. Two layouts exist:
 // the plugin tree (skills/reskin/scripts ↔ skills/diff/scripts) and the
 // documented project copy (stardust/scripts/reskin ↔ stardust/scripts/diff).
 const HERE = dirname(fileURLToPath(import.meta.url));
-const LIVE_SESSION = ['../../diff/scripts/live-session.mjs', '../diff/live-session.mjs']
-  .map((p) => resolve(HERE, p)).find((p) => existsSync(p));
+const candidates = ['../../diff/scripts/live-session.mjs', '../diff/live-session.mjs']
+  .map((p) => resolve(HERE, p));
+let LIVE_SESSION = null;
+for (const p of candidates) { if (await exists(p)) { LIVE_SESSION = p; break; } }
 if (!LIVE_SESSION) {
   console.error('[donor-probe] live-session.mjs not found (looked in ../../diff/scripts/ and ../diff/).');
   console.error('Copy the diff skill\'s live-session.mjs alongside the reskin scripts (SKILL.md § Setup).');
@@ -107,7 +111,7 @@ try { ({ chromium } = await import('playwright')); } catch {
 }
 
 const toUrl = (p) => (/^(https?|file):/.test(p) ? p : pathToFileURL(resolve(p)).href);
-const tokens = JSON.parse(readFileSync(resolve(args.tokens), 'utf8'));
+const tokens = JSON.parse(await readFile(resolve(args.tokens), 'utf8'));
 const get = (obj, path) => path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
 
 // Default spec — donor-tokens.json paths × rendered-page conventions.
@@ -126,7 +130,7 @@ const DEFAULT_SPEC = [
   { label: 'container max-width (±20px)', selector: 'main .container', property: 'maxWidth', token: 'layout.containerMaxWidth', tolerancePx: 20 },
   { label: 'section rhythm (±16px)', selector: 'main section', property: 'paddingTop', token: 'layout.sectionPaddingY', tolerancePx: 16 },
 ];
-const spec = args.spec ? JSON.parse(readFileSync(resolve(args.spec), 'utf8')) : DEFAULT_SPEC;
+const spec = args.spec ? JSON.parse(await readFile(resolve(args.spec), 'utf8')) : DEFAULT_SPEC;
 
 const normFamily = (s) => (s || '').replace(/["']/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 function compare(entry, got, want) {
@@ -216,7 +220,7 @@ for (const w of widths) {
 if (args.shot) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForTimeout(500);
-  mkdirSync(dirname(resolve(args.shot)), { recursive: true });
+  await mkdir(dirname(resolve(args.shot)), { recursive: true });
   await page.screenshot({ path: args.shot, fullPage: true });
 }
 await browser.close();
@@ -233,8 +237,8 @@ md += `> The probe proves tokens; it does not prove the page READS as the donor.
 md += `> Complete the gate with the side-by-side eyeball vs the donor screenshots\n`;
 md += `> (stardust/canon-source/assets/screenshots/) per reference/gates.md.\n`;
 if (args.report) {
-  mkdirSync(dirname(resolve(args.report)), { recursive: true });
-  writeFileSync(args.report, md);
+  await mkdir(dirname(resolve(args.report)), { recursive: true });
+  await writeFile(args.report, md);
 }
 console.log(`[donor-probe] ${pass ? 'PASS' : 'FAIL'} — ${results.length - fails.length - skips.length}/${results.length - skips.length} assertions${skips.length ? `, ${skips.length} skipped` : ''}${args.report ? ` — report: ${args.report}` : ''}`);
 for (const f of fails.slice(0, 15)) console.log(`  FAIL ${f.check} — ${f.detail}`);

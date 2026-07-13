@@ -20,7 +20,7 @@
  *               or remove it (hard-fail if it carries fabricated facts).
  * Exit code is always 0 — this informs the gate; it does not decide it.
  */
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 
 function arg(name, fallback = null) {
   const i = process.argv.indexOf(`--${name}`);
@@ -43,7 +43,7 @@ const FILLER = [
   /articles$/, /events$/, /-cta$/,
 ];
 
-const html = readFileSync(file, 'utf8');
+const html = await readFile(file, 'utf8');
 
 // AUTHORED sections: each top-level section is `<div><div class="BLOCK">…`.
 // Default content (prose) sections have no block class.
@@ -55,7 +55,7 @@ while ((m = sectionRe.exec(html))) authored.push(m[1]);
 const dcCount = (html.match(/<div>\s*<div>\s*<(h[1-6]|p|ul|ol)\b/gi) || []).length;
 
 async function getSource() {
-  if (sourceFile) return readFileSync(sourceFile, 'utf8');
+  if (sourceFile) return readFile(sourceFile, 'utf8');
   const r = await fetch(source, { headers: { 'user-agent': 'stardust-fidelity' } });
   if (!r.ok) { console.error(`source fetch ${r.status} for ${source}`); process.exit(1); }
   return r.text();

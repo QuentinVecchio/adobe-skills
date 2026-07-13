@@ -24,8 +24,10 @@
  * `href="data:,"` when none does — zero favicon requests either way (probe
  * determinism, no guaranteed 404 per load).
  */
-import { readFileSync, writeFileSync, existsSync } from 'fs';
+import { readFile, writeFile, access } from 'node:fs/promises';
 import { join } from 'path';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 // Return the index just past the </div> that closes the <div> starting at `start`.
 function matchDivEnd(s, start) {
@@ -52,7 +54,7 @@ if (!inFile || !outFile) {
   process.stderr.write('usage: node skills/deploy/scripts/build-harness.mjs <contentFile> <outHarness> [--root <dir>]\n');
   process.exit(1);
 }
-let html = readFileSync(inFile, 'utf8');
+let html = await readFile(inFile, 'utf8');
 
 // 1. extract <main>…</main>
 const mm = html.match(/<main[\s\S]*?<\/main>/i);
@@ -89,14 +91,17 @@ if (lead.startsWith('</div>')) {
 // guaranteed 404 per load).
 let faviconLink = null;
 const headFile = join(root, 'head.html');
-if (existsSync(headFile)) {
-  const head = readFileSync(headFile, 'utf8');
+if (await exists(headFile)) {
+  const head = await readFile(headFile, 'utf8');
   const iconTag = (head.match(/<link\b[^>]*>/gi) || []).find((t) => /\brel=["'][^"']*icon[^"']*["']/i.test(t));
   const href = iconTag && iconTag.match(/\bhref=["']([^"']+)["']/i);
   if (href) faviconLink = `<link rel="icon" href="${href[1]}">`;
 }
 if (!faviconLink) {
-  const faviconExt = ['ico', 'svg', 'png'].find((e) => existsSync(join(root, `favicon.${e}`)));
+  let faviconExt = null;
+  for (const e of ['ico', 'svg', 'png']) {
+    if (await exists(join(root, `favicon.${e}`))) { faviconExt = e; break; }
+  }
   faviconLink = faviconExt ? `<link rel="icon" href="/favicon.${faviconExt}">` : '<link rel="icon" href="data:,">';
 }
 
@@ -109,5 +114,5 @@ ${faviconLink}</head>
 <body>
 ${main}
 </body></html>`;
-writeFileSync(outFile, doc);
+await writeFile(outFile, doc);
 process.stdout.write(`harness written: ${outFile} (${doc.length} bytes)\n`);

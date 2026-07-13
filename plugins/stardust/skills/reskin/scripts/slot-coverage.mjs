@@ -55,16 +55,20 @@
  * Exit: 0 all checks pass, 1 any fail, 2 setup error,
  *       3 bot challenge / blocked live target (fail loud, never measured).
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFile, writeFile, mkdir, access } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 // live-session.mjs lives in the diff skill's scripts dir. Two layouts exist:
 // the plugin tree (skills/reskin/scripts ↔ skills/diff/scripts) and the
 // documented project copy (stardust/scripts/reskin ↔ stardust/scripts/diff).
 const HERE = dirname(fileURLToPath(import.meta.url));
-const LIVE_SESSION = ['../../diff/scripts/live-session.mjs', '../diff/live-session.mjs']
-  .map((p) => resolve(HERE, p)).find((p) => existsSync(p));
+const candidates = ['../../diff/scripts/live-session.mjs', '../diff/live-session.mjs']
+  .map((p) => resolve(HERE, p));
+let LIVE_SESSION = null;
+for (const p of candidates) { if (await exists(p)) { LIVE_SESSION = p; break; } }
 if (!LIVE_SESSION) {
   console.error('[slot-coverage] live-session.mjs not found (looked in ../../diff/scripts/ and ../diff/).');
   console.error('Copy the diff skill\'s live-session.mjs alongside the reskin scripts (SKILL.md § Setup).');
@@ -112,7 +116,7 @@ try { ({ chromium } = await import('playwright')); } catch {
 }
 
 const toUrl = (p) => (/^(https?|file):/.test(p) ? p : pathToFileURL(resolve(p)).href);
-const model = JSON.parse(readFileSync(resolve(args.model), 'utf8'));
+const model = JSON.parse(await readFile(resolve(args.model), 'utf8'));
 
 const browser = args.headed ? await launchStealthHeaded(chromium) : await chromium.launch();
 // UA + standard headers + webdriver spoof (live-session) — harmless on
@@ -248,8 +252,8 @@ for (const [gate, rs] of Object.entries(byGate)) {
 }
 md += `**Overall: ${allPass ? 'PASS' : 'FAIL'}**\n`;
 if (args.report) {
-  mkdirSync(dirname(resolve(args.report)), { recursive: true });
-  writeFileSync(args.report, md);
+  await mkdir(dirname(resolve(args.report)), { recursive: true });
+  await writeFile(args.report, md);
 }
 const failLines = results.filter((r) => !r.pass);
 console.log(`[slot-coverage] ${allPass ? 'PASS' : 'FAIL'} — ${results.length - failLines.length}/${results.length} checks${args.report ? ` — report: ${args.report}` : ''}`);

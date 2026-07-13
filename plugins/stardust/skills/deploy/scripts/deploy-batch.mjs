@@ -36,9 +36,10 @@
  *
  * No external deps — uses Node's global fetch/FormData/Blob (Node 18+).
  */
-import { readFile, writeFile, appendFile, readdir, stat } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { readFile, writeFile, appendFile, readdir, stat, access } from 'node:fs/promises';
 import path from 'node:path';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 const DA_SRC = 'https://admin.da.live/source';
 const ADMIN = 'https://admin.hlx.page';
@@ -188,7 +189,7 @@ async function main() {
       .map((p) => (p.startsWith('/') ? p : `/${p}`)));
     pages = pages.filter((p) => want.has(p.webPath));
   }
-  const ledger = (!args.force && existsSync(args.ledger))
+  const ledger = (!args.force && await exists(args.ledger))
     ? JSON.parse(await readFile(args.ledger, 'utf8')) : {};
 
   // Skip pages already live AND still delivering 200 (verify, don't trust the ledger blindly).

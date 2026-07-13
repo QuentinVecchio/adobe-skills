@@ -48,17 +48,21 @@
  * Exit: 0 PASS (text + images), 1 FAIL, 2 setup error,
  *       3 bot challenge / blocked live source (fail loud, never measured).
  */
-import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { writeFile, mkdir, access } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadNormalize, IMG_VISIBLE } from './source-normalize.mjs';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 // live-session.mjs lives in the diff skill's scripts dir. Two layouts exist:
 // the plugin tree (skills/reskin/scripts ↔ skills/diff/scripts) and the
 // documented project copy (stardust/scripts/reskin ↔ stardust/scripts/diff).
 const HERE = dirname(fileURLToPath(import.meta.url));
-const LIVE_SESSION = ['../../diff/scripts/live-session.mjs', '../diff/live-session.mjs']
-  .map((p) => resolve(HERE, p)).find((p) => existsSync(p));
+const candidates = ['../../diff/scripts/live-session.mjs', '../diff/live-session.mjs']
+  .map((p) => resolve(HERE, p));
+let LIVE_SESSION = null;
+for (const p of candidates) { if (await exists(p)) { LIVE_SESSION = p; break; } }
 if (!LIVE_SESSION) {
   console.error('[dom-equality] live-session.mjs not found (looked in ../../diff/scripts/ and ../diff/).');
   console.error('Copy the diff skill\'s live-session.mjs alongside the reskin scripts (SKILL.md § Setup).');
@@ -228,8 +232,8 @@ md += `## Informational (non-gating — a reskin re-structures markup by design)
 md += `- Element count: source=${src.elementCount} rendered=${rnd.elementCount} (delta ${countDelta >= 0 ? '+' : ''}${countDelta})\n`;
 md += `- Tag+class sequence: ${firstTagDivergence === -1 && src.tagSequence.length === rnd.tagSequence.length ? 'identical' : `diverges at position ${firstTagDivergence === -1 ? minT : firstTagDivergence} of ${minT}`}\n`;
 
-mkdirSync(dirname(resolve(args.report)), { recursive: true });
-writeFileSync(args.report, md);
+await mkdir(dirname(resolve(args.report)), { recursive: true });
+await writeFile(args.report, md);
 console.error(`[dom-equality] ${pass ? 'PASS' : 'FAIL'} — report: ${args.report}`);
 if (textDiff) console.error(`  text diverges @${textDiff.firstDivergence}: src="…${textDiff.sourceSnippet.slice(30, 90)}…" rnd="…${textDiff.renderedSnippet.slice(30, 90)}…"`);
 process.exit(pass ? 0 : 1);

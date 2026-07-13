@@ -18,7 +18,7 @@
  *        --deploy-host <host> [--host-rewrite badhost=goodhost] [--json] [--apply]
  *   --apply rewrites the file in place (rewrite → suggested URL, omit → remove <img>).
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 
 function arg(name, fb) { const i = process.argv.indexOf(`--${name}`); return i !== -1 && process.argv[i + 1] ? process.argv[i + 1] : fb; }
 const FILE = arg('file', null);
@@ -27,7 +27,7 @@ const JSON_OUT = process.argv.includes('--json');
 const APPLY = process.argv.includes('--apply');
 const rewrites = process.argv.filter((a, i) => process.argv[i - 1] === '--host-rewrite').map((s) => s.split('='));
 if (!FILE) { console.error('media-reconcile: need --file <html>'); process.exit(2); }
-let html = readFileSync(FILE, 'utf8');
+let html = await readFile(FILE, 'utf8');
 
 /* collect image URLs: <img src>, srcset, inline style url(), <style> url() */
 function collect(h) {
@@ -108,7 +108,7 @@ if (APPLY) {
     else if (r.decision === 'omit') html = removeImageUrl(html, r.url);
   }
   html = html.replace(/<picture>\s*<\/picture>/gi, ''); // sweep any now-empty <picture>
-  writeFileSync(FILE, html);
+  await writeFile(FILE, html);
 }
 
 const counts = results.reduce((a, r) => { a[r.decision] = (a[r.decision] || 0) + 1; return a; }, {});

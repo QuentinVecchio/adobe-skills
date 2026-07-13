@@ -3,16 +3,20 @@
  * counts from the same per-unit truth (counts are always recomputed, never
  * incremented).
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync, statSync } from 'node:fs';
+import { readFile, writeFile, mkdir, stat, access } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-export function readJSON(path, fallback = null) {
-  try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return fallback; }
+async function exists(p) {
+  try { await access(p); return true; } catch { return false; }
 }
 
-export function writeJSON(path, obj) {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(obj, null, 2)}\n`);
+export async function readJSON(path, fallback = null) {
+  try { return JSON.parse(await readFile(path, 'utf8')); } catch { return fallback; }
+}
+
+export async function writeJSON(path, obj) {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, `${JSON.stringify(obj, null, 2)}\n`);
 }
 
 const countBy = (rows, get, val) => rows.filter((r) => get(r) === val).length;
@@ -81,18 +85,21 @@ export const CHROME_IDS = new Set(['header', 'nav', 'footer']);
 export const kindOf = (id) => (CHROME_IDS.has(String(id).toLowerCase()) ? 'chrome' : 'module');
 
 /** Map a delivered (extensionless) path to a file under root (migrated-tree shape). */
-export function resolveLocalFile(root, p) {
+export async function resolveLocalFile(root, p) {
   const candidates = p === '/' ? ['index.html'] : [`${p.slice(1)}.html`, `${p.slice(1)}/index.html`, p.slice(1)];
-  for (const c of candidates) { const f = join(root, c); if (existsSync(f) && statSync(f).isFile()) return f; }
+  for (const c of candidates) {
+    const f = join(root, c);
+    if (await exists(f) && (await stat(f)).isFile()) return f;
+  }
   return null;
 }
 
 /** Load a page's HTML by HTTP (base) or from a local root. Returns {ok, body, reason}. */
 export async function loadPageHTML(page, { root, base }) {
   if (root) {
-    const f = resolveLocalFile(root, page.path);
+    const f = await resolveLocalFile(root, page.path);
     if (!f) return { ok: false, reason: `not found under ${root}` };
-    return { ok: true, body: readFileSync(f, 'utf8') };
+    return { ok: true, body: await readFile(f, 'utf8') };
   }
   try {
     const res = await fetch(`${base}${page.path}`);

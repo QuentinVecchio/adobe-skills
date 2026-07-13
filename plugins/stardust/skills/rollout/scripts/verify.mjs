@@ -18,9 +18,11 @@
  *
  * Usage: node skills/rollout/scripts/verify.mjs [--base <url> | --root <dir>] [--slug <s>] [--all] [--out <rolloutDir>]
  */
-import { readFileSync, existsSync, statSync } from 'node:fs';
+import { readFile, stat, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readJSON, writeJSON, rollupTemplates, rollupConfig } from './lib.mjs';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 function arg(name, fallback) { const i = process.argv.indexOf(`--${name}`); return i !== -1 && process.argv[i + 1] ? process.argv[i + 1] : fallback; }
 const OUT = arg('out', 'stardust/rollout');
@@ -29,8 +31,8 @@ const onlySlug = arg('slug', null);
 const ALL = process.argv.includes('--all');
 
 const pagesPath = join(OUT, 'coverage', 'pages.json');
-const config = readJSON(join(OUT, 'rollout.json'), {});
-const pagesDoc = readJSON(pagesPath);
+const config = await readJSON(join(OUT, 'rollout.json'), {});
+const pagesDoc = await readJSON(pagesPath);
 if (!pagesDoc) { console.error('rollout verify: run inventory.mjs first.'); process.exit(1); }
 const pages = pagesDoc.pages || [];
 const BASE = arg('base', (config.site && config.site.liveHost) ? `https://${config.site.liveHost}` : null);
@@ -40,20 +42,25 @@ if (!ROOT && !BASE) { console.error('rollout verify: need --base <url> or --root
 const knownPaths = new Set(pages.map((p) => (p.path || '/').replace(/\/$/, '') || '/'));
 const norm = (p) => (p.split(/[?#]/)[0].replace(/\/$/, '') || '/');
 
-function resolveLocal(p) {
+async function resolveLocal(p) {
   // map a delivered extensionless path to a file under ROOT (migrated tree shape)
   const candidates = p === '/'
     ? ['index.html']
     : [`${p.slice(1)}.html`, `${p.slice(1)}/index.html`, p.slice(1)];
-  for (const c of candidates) { const f = join(ROOT, c); if (existsSync(f) && statSync(f).isFile()) return f; }
+  for (const c of candidates) {
+    const f = join(ROOT, c);
+    if (await exists(f)) {
+      try { if ((await stat(f)).isFile()) return f; } catch { /* fall through */ }
+    }
+  }
   return null;
 }
 
 async function fetchPage(p) {
   if (ROOT) {
-    const f = resolveLocal(p.path);
+    const f = await resolveLocal(p.path);
     if (!f) return { ok: false, reason: `not found under ${ROOT}` };
-    return { ok: true, body: readFileSync(f, 'utf8') };
+    return { ok: true, body: await readFile(f, 'utf8') };
   }
   try {
     const res = await fetch(`${BASE}${p.path}`);
@@ -131,11 +138,11 @@ for (const p of target) {
 
 // persist + re-roll
 pagesDoc.generatedAt = now;
-writeJSON(pagesPath, pagesDoc);
-const tDoc = readJSON(join(OUT, 'coverage', 'templates.json'));
-const blocksDoc = readJSON(join(OUT, 'coverage', 'blocks.json'));
-if (tDoc) { rollupTemplates(tDoc, pages); tDoc.generatedAt = now; writeJSON(join(OUT, 'coverage', 'templates.json'), tDoc); }
-if (config && config.lastRun !== undefined) { rollupConfig(config, pages, blocksDoc && blocksDoc.blocks, now); writeJSON(join(OUT, 'rollout.json'), config); }
+await writeJSON(pagesPath, pagesDoc);
+const tDoc = await readJSON(join(OUT, 'coverage', 'templates.json'));
+const blocksDoc = await readJSON(join(OUT, 'coverage', 'blocks.json'));
+if (tDoc) { rollupTemplates(tDoc, pages); tDoc.generatedAt = now; await writeJSON(join(OUT, 'coverage', 'templates.json'), tDoc); }
+if (config && config.lastRun !== undefined) { rollupConfig(config, pages, blocksDoc && blocksDoc.blocks, now); await writeJSON(join(OUT, 'rollout.json'), config); }
 
 const ok = results.filter((r) => r.status === 'verified').length;
 const bad = results.filter((r) => r.status === 'failed');

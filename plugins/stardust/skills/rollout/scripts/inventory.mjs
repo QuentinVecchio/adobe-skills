@@ -26,10 +26,12 @@
  *   node skills/rollout/scripts/inventory.mjs [--migrated <dir>] [--out <rolloutDir>] [--site-url <url>] [--state <state.json>]
  *   defaults: --migrated stardust/migrated  --out stardust/rollout
  */
-import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync, statSync } from 'node:fs';
+import { readFile, writeFile, readdir, access, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, dirname, relative, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -41,10 +43,10 @@ const OUT = arg('out', 'stardust/rollout');
 const SITE_URL = arg('site-url', null);
 const STATE = arg('state', null);
 
-const STARDUST_VERSION = (() => {
+const STARDUST_VERSION = await (async () => {
   try {
     const here = dirname(fileURLToPath(import.meta.url));
-    const pj = JSON.parse(readFileSync(join(here, '..', '..', '..', '.claude-plugin', 'plugin.json'), 'utf8'));
+    const pj = JSON.parse(await readFile(join(here, '..', '..', '..', '.claude-plugin', 'plugin.json'), 'utf8'));
     return pj.version || '0.0.0';
   } catch { return '0.0.0'; }
 })();
@@ -52,13 +54,13 @@ const STARDUST_VERSION = (() => {
 function sha256(buf) { return `sha256:${createHash('sha256').update(buf).digest('hex')}`; }
 
 /** Recursively collect *.html under dir, skipping the assets/ bundle. */
-function walkHtml(dir, root = dir, acc = []) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+async function walkHtml(dir, root = dir, acc = []) {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
       if (entry.name === 'assets') continue;
-      walkHtml(full, root, acc);
+      await walkHtml(full, root, acc);
     } else if (entry.name.endsWith('.html')) {
       acc.push(relative(root, full));
     }
@@ -98,11 +100,11 @@ function pathToSlug(path) {
   return path.replace(/^\//, '').replace(/\/+$/, '').replace(/\//g, '-');
 }
 
-function readJSON(path, fallback = null) {
-  try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return fallback; }
+async function readJSON(path, fallback = null) {
+  try { return JSON.parse(await readFile(path, 'utf8')); } catch { return fallback; }
 }
 
-if (!existsSync(MIGRATED)) {
+if (!(await exists(MIGRATED))) {
   console.error(`rollout inventory: migrated tree not found at "${MIGRATED}". Run \`stardust migrate\` first.`);
   process.exit(1);
 }
@@ -113,18 +115,18 @@ const pagesPath = join(coverageDir, 'pages.json');
 const templatesPath = join(coverageDir, 'templates.json');
 const configPath = join(OUT, 'rollout.json');
 
-const priorPages = readJSON(pagesPath, { pages: [] });
+const priorPages = await readJSON(pagesPath, { pages: [] });
 const priorBySlug = new Map((priorPages.pages || []).map((p) => [p.slug, p]));
 
 // --- Inventory the migrated tree -----------------------------------------------
-const htmlFiles = walkHtml(MIGRATED).sort();
+const htmlFiles = (await walkHtml(MIGRATED)).sort();
 const pages = [];
 
 for (const relHtml of htmlFiles) {
   const absHtml = join(MIGRATED, relHtml);
-  const sourceHash = sha256(readFileSync(absHtml));
+  const sourceHash = sha256(await readFile(absHtml));
   const sidecarRel = sidecarFor(relHtml);
-  const meta = readJSON(join(MIGRATED, sidecarRel), {});
+  const meta = await readJSON(join(MIGRATED, sidecarRel), {});
   const path = deliveredPath(relHtml);
   const slug = meta.slug || (path === '/' ? 'home' : path.replace(/^\//, ''));
 
@@ -148,7 +150,7 @@ for (const relHtml of htmlFiles) {
     templateId: meta.template || meta.type || null,
     source: {
       migratedHtml: join(MIGRATED, relHtml),
-      metaJson: existsSync(join(MIGRATED, sidecarRel)) ? join(MIGRATED, sidecarRel) : null,
+      metaJson: (await exists(join(MIGRATED, sidecarRel))) ? join(MIGRATED, sidecarRel) : null,
       sourceHash,
     },
     blocks: Array.isArray(meta.modules) ? meta.modules : [],
@@ -167,7 +169,7 @@ if (STATE) {
   const archetypeBySlug = new Map(pages.map((p) => [p.slug, p]));
   const coveredPaths = new Set(pages.map((p) => p.path));
   const usedSlugs = new Set(pages.map((p) => p.slug));
-  const state = readJSON(STATE, { pages: [] });
+  const state = await readJSON(STATE, { pages: [] });
   for (const sp of (state.pages || [])) {
     if (!sp || !sp.url) continue;
     const path = urlToDeliveredPath(sp.url);
@@ -178,8 +180,8 @@ if (STATE) {
     let slug = sp.slug && !usedSlugs.has(sp.slug) ? sp.slug : pathToSlug(path);
     while (usedSlugs.has(slug)) slug = `${slug}-x`;
     usedSlugs.add(slug);
-    const csPath = sp.currentStatePath && existsSync(sp.currentStatePath) ? sp.currentStatePath : null;
-    const sourceHash = csPath ? sha256(readFileSync(csPath)) : sha256(Buffer.from(String(sp.url)));
+    const csPath = sp.currentStatePath && (await exists(sp.currentStatePath)) ? sp.currentStatePath : null;
+    const sourceHash = csPath ? sha256(await readFile(csPath)) : sha256(Buffer.from(String(sp.url)));
     const prior = priorBySlug.get(slug);
     const delivery = (prior && prior.delivery)
       ? prior.delivery
@@ -244,16 +246,16 @@ const counts = {
 
 // --- Write ---------------------------------------------------------------------
 const now = new Date().toISOString();
-mkdirSync(coverageDir, { recursive: true });
+await mkdir(coverageDir, { recursive: true });
 
 const prov = (writtenBy) => ({
   writtenBy, writtenAt: now, readArtifacts: STATE ? [MIGRATED, STATE] : [MIGRATED], stardustVersion: STARDUST_VERSION,
 });
 
-writeFileSync(pagesPath, `${JSON.stringify({ _provenance: prov('stardust:rollout/inventory'), generatedAt: now, pages }, null, 2)}\n`);
-writeFileSync(templatesPath, `${JSON.stringify({ _provenance: prov('stardust:rollout/inventory'), generatedAt: now, templates }, null, 2)}\n`);
+await writeFile(pagesPath, `${JSON.stringify({ _provenance: prov('stardust:rollout/inventory'), generatedAt: now, pages }, null, 2)}\n`);
+await writeFile(templatesPath, `${JSON.stringify({ _provenance: prov('stardust:rollout/inventory'), generatedAt: now, templates }, null, 2)}\n`);
 
-const priorConfig = readJSON(configPath, null);
+const priorConfig = await readJSON(configPath, null);
 const config = {
   _provenance: { writtenBy: 'stardust:rollout/inventory', writtenAt: now, stardustVersion: STARDUST_VERSION },
   target: 'aem-eds',
@@ -264,7 +266,7 @@ const config = {
   },
   lastRun: { at: now, pages: counts, blocks: { total: 0, converted: 0, pending: 0 }, verifyFailures: 0 },
 };
-writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+await writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`);
 
 // --- Report --------------------------------------------------------------------
 console.log(`rollout inventory → ${OUT}`);

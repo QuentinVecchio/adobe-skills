@@ -48,11 +48,12 @@
  * `npm i -D playwright` or the Playwright MCP server; the `npx playwright`
  * availability probe alone does NOT make the ESM module importable).
  */
-import { mkdir, writeFile, readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { mkdir, writeFile, readFile, access } from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { chromium } from 'playwright';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 const WAIT_MS = { fast: 1200, medium: 2500, slow: 5000 };
 
@@ -699,7 +700,7 @@ async function main() {
   }
   // merge into existing _crawl-log.json if present
   const logPath = path.join(args.out, '_crawl-log.json');
-  const prev = existsSync(logPath) ? JSON.parse(await readFile(logPath, 'utf8')) : {};
+  const prev = await exists(logPath) ? JSON.parse(await readFile(logPath, 'utf8')) : {};
   await writeFile(logPath, JSON.stringify({ ...prev, ...log }, null, 2));
   console.error(`[crawl] done. ${ok}/${urls.length} captured, ${log.crawl.failures.length} failed. log: ${logPath}`);
 }

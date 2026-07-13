@@ -71,17 +71,23 @@
 /* standalone dev tool: sequential page ops use awaited loops by design */
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
-import { writeFileSync, mkdirSync, existsSync } from 'fs';
+import { writeFile, mkdir, access } from 'node:fs/promises';
 import { dirname, resolve as resolvePath } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 // live-session.mjs lives in the diff skill's scripts dir. Two layouts exist:
 // the plugin tree (skills/replica/scripts ↔ skills/diff/scripts) and the
 // documented project copy (scripts/replica ↔ scripts/diff) — resolve either,
 // so a project re-copy can't silently sever the shared hardening.
 const HERE = dirname(fileURLToPath(import.meta.url));
-const LIVE_SESSION = ['../../diff/scripts/live-session.mjs', '../diff/live-session.mjs']
-  .map((p) => resolvePath(HERE, p)).find((p) => existsSync(p));
+const LIVE_SESSION_CANDIDATES = ['../../diff/scripts/live-session.mjs', '../diff/live-session.mjs']
+  .map((p) => resolvePath(HERE, p));
+let LIVE_SESSION = null;
+for (const p of LIVE_SESSION_CANDIDATES) {
+  if (await exists(p)) { LIVE_SESSION = p; break; }
+}
 if (!LIVE_SESSION) {
   console.error('stitch-shot error: live-session.mjs not found (looked in ../../diff/scripts/ and ../diff/). Copy the diff skill\'s scripts dir alongside this one (replica SKILL.md § Setup).');
   process.exit(1);
@@ -243,8 +249,8 @@ async function main() {
         img.data.copy(outPng.data, (destY * opts.width) * 4, (row * img.width) * 4, (row * img.width + Math.min(img.width, opts.width)) * 4);
       }
     }
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, PNG.sync.write(outPng));
+    await mkdir(dirname(out), { recursive: true });
+    await writeFile(out, PNG.sync.write(outPng));
     console.log(`stitched ${out}: ${opts.width}x${totalH} from ${chunks.length} chunks`);
   } finally {
     await browser.close();

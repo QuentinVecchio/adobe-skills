@@ -34,12 +34,13 @@
  * Idempotent: re-running is safe (copies overwrite, edits are checked before
  * re-applying). Exits non-zero if a mandatory edit can't be verified.
  */
-import { cp, readFile, writeFile, rm, readdir, mkdtemp } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { cp, readFile, writeFile, rm, readdir, mkdtemp, access } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 const sh = promisify(execFile);
 
@@ -74,7 +75,7 @@ const log = (s) => console.error(s);
 
 async function resolveSource(args) {
   if (args.sibling) {
-    if (!existsSync(path.join(args.sibling, 'scripts/ak.js'))) {
+    if (!await exists(path.join(args.sibling, 'scripts/ak.js'))) {
       throw new Error(`--from-sibling ${args.sibling} is not a bootstrapped EDS project (no scripts/ak.js)`);
     }
     log(`[bootstrap] source: sibling ${args.sibling} (offline, parity-safe)`);
@@ -96,7 +97,7 @@ async function portIn(srcDir, target) {
   const missing = [];
   for (const rel of [...PORT_FILES, ...PORT_DIRS]) {
     const from = path.join(srcDir, rel);
-    if (!existsSync(from)) { missing.push(rel); continue; }
+    if (!await exists(from)) { missing.push(rel); continue; }
     const to = path.join(target, rel);
     // head.html special case: deploy Step 3 § Favicon adds exactly one
     // `<link rel="icon" href="/favicon.<ext>">` tag for non-.ico formats,
@@ -109,7 +110,7 @@ async function portIn(srcDir, target) {
     // Only complete matched tags are ever injected (idempotent: identical
     // trimmed tags are not duplicated).
     let faviconTags = [];
-    if (rel === 'head.html' && existsSync(to)) {
+    if (rel === 'head.html' && await exists(to)) {
       faviconTags = ((await readFile(to, 'utf8')).match(/<link\b[^>]*>/gi) || [])
         .filter((t) => /\brel=["'][^"']*icon[^"']*["']/i.test(t))
         .map((t) => t.trim());
@@ -135,7 +136,7 @@ async function removeBoilerplate(target) {
   const removed = [];
   for (const rel of REMOVE) {
     const p = path.join(target, rel);
-    if (existsSync(p)) { await rm(p, { recursive: true, force: true }); removed.push(rel); }
+    if (await exists(p)) { await rm(p, { recursive: true, force: true }); removed.push(rel); }
   }
   return removed;
 }
@@ -167,7 +168,7 @@ async function patchBlankRenderGate(target) {
   // #40: vanilla boilerplate styles.css gates body display on body.appear, which
   // ak.js never adds -> permanently-hidden body (blank page that passes most checks).
   const cssPath = path.join(target, 'styles/styles.css');
-  if (!existsSync(cssPath)) return { patched: false, note: 'no styles/styles.css yet (foundation step will author it)' };
+  if (!await exists(cssPath)) return { patched: false, note: 'no styles/styles.css yet (foundation step will author it)' };
   let css = await readFile(cssPath, 'utf8');
   if (!/body\.appear/.test(css)) return { patched: false, note: 'no body.appear gate present (clean)' };
   const before = css;
@@ -180,7 +181,7 @@ async function patchBlankRenderGate(target) {
 
 async function writeEslintignore(target) {
   const p = path.join(target, '.eslintignore');
-  const existing = existsSync(p) ? (await readFile(p, 'utf8')).split('\n').map((s) => s.trim()).filter(Boolean) : [];
+  const existing = await exists(p) ? (await readFile(p, 'utf8')).split('\n').map((s) => s.trim()).filter(Boolean) : [];
   const merged = [...new Set([...existing, ...ESLINTIGNORE])];
   await writeFile(p, `${merged.join('\n')}\n`);
   return merged.length - existing.length;
@@ -188,7 +189,7 @@ async function writeEslintignore(target) {
 
 async function main() {
   const args = parseArgs(process.argv);
-  if (!existsSync(path.join(args.target, 'scripts'))) throw new Error(`--target ${args.target} is not an EDS project (no scripts/)`);
+  if (!await exists(path.join(args.target, 'scripts'))) throw new Error(`--target ${args.target} is not an EDS project (no scripts/)`);
   // Refuse the drift-prone `main` default unless explicitly acknowledged: on 2 of
   // 6 e2e sites author-kit@main had drifted to a block-based postlcp.js that fails
   // the mandatory static-fragment edit, and the port had already deleted the

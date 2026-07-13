@@ -10,46 +10,47 @@
  *
  * Usage: node skills/rollout/scripts/assemble.mjs [--out <rolloutDir>] [--canon <dir>]
  */
-import { existsSync } from 'node:fs';
+import { access, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readJSON, writeJSON } from './lib.mjs';
-import { writeFileSync, mkdirSync } from 'node:fs';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 function arg(name, fallback) { const i = process.argv.indexOf(`--${name}`); return i !== -1 && process.argv[i + 1] ? process.argv[i + 1] : fallback; }
 const OUT = arg('out', 'stardust/rollout');
 const CANON = arg('canon', 'stardust/canon');
 
-const pagesDoc = readJSON(join(OUT, 'coverage', 'pages.json'));
-const blocksDoc = readJSON(join(OUT, 'coverage', 'blocks.json'));
-const config = readJSON(join(OUT, 'rollout.json'), {});
+const pagesDoc = await readJSON(join(OUT, 'coverage', 'pages.json'));
+const blocksDoc = await readJSON(join(OUT, 'coverage', 'blocks.json'));
+const config = await readJSON(join(OUT, 'rollout.json'), {});
 if (!pagesDoc) { console.error('rollout assemble: run inventory.mjs first.'); process.exit(1); }
 
 const pages = pagesDoc.pages || [];
 const host = (config.site && config.site.liveHost) ? `https://${config.site.liveHost}` : '';
 const siteDir = join(OUT, 'site');
-mkdirSync(siteDir, { recursive: true });
+await mkdir(siteDir, { recursive: true });
 
 // sitemap.xml — delivered (extensionless) paths.
 const urls = pages.map((p) => `  <url><loc>${host}${p.path}</loc></url>`).join('\n');
 const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
-writeFileSync(join(siteDir, 'sitemap.xml'), sitemap);
+await writeFile(join(siteDir, 'sitemap.xml'), sitemap);
 
 // robots.txt
 const robots = `User-agent: *\nAllow: /\n${host ? `Sitemap: ${host}/sitemap.xml\n` : ''}`;
-writeFileSync(join(siteDir, 'robots.txt'), robots);
+await writeFile(join(siteDir, 'robots.txt'), robots);
 
 // Fragments manifest — chrome blocks → static fragment targets, with canon source.
 const chrome = ((blocksDoc && blocksDoc.blocks) || []).filter((b) => b.kind === 'chrome');
 const fragmentSrc = { header: join(CANON, 'header.html'), nav: join(CANON, 'header.html'), footer: join(CANON, 'footer.html') };
-const fragments = chrome.map((b) => ({
+const fragments = await Promise.all(chrome.map(async (b) => ({
   id: b.id,
   target: b.delivery.blockPath || `fragments/${b.id}.html`,
-  canonSource: existsSync(fragmentSrc[b.id]) ? fragmentSrc[b.id] : null,
+  canonSource: (await exists(fragmentSrc[b.id])) ? fragmentSrc[b.id] : null,
   status: b.delivery.status,
-}));
+})));
 
 const now = new Date().toISOString();
-writeJSON(join(siteDir, 'manifest.json'), {
+await writeJSON(join(siteDir, 'manifest.json'), {
   _provenance: { writtenBy: 'stardust:rollout/assemble', writtenAt: now, stardustVersion: (config._provenance || {}).stardustVersion || '0.0.0' },
   generatedAt: now,
   host: host || null,

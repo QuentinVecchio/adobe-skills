@@ -72,10 +72,12 @@
  * Exit: 0 captured, 2 setup/scope error,
  *       3 bot challenge / blocked live source (fail loud, never captured).
  */
-import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { writeFile, mkdir, access } from 'node:fs/promises';
 import { dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadNormalize, IMG_VISIBLE } from './source-normalize.mjs';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 // live-session.mjs lives in the diff skill's scripts dir. Two layouts exist:
 // the plugin tree (skills/reskin/scripts ↔ skills/diff/scripts) and the
@@ -83,8 +85,10 @@ import { loadNormalize, IMG_VISIBLE } from './source-normalize.mjs';
 // — resolve either, so a project re-copy can't silently sever the shared
 // live-target hardening (F-G/F-R1).
 const HERE = dirname(fileURLToPath(import.meta.url));
-const LIVE_SESSION = ['../../diff/scripts/live-session.mjs', '../diff/live-session.mjs']
-  .map((p) => resolvePath(HERE, p)).find((p) => existsSync(p));
+const candidates = ['../../diff/scripts/live-session.mjs', '../diff/live-session.mjs']
+  .map((p) => resolvePath(HERE, p));
+let LIVE_SESSION = null;
+for (const p of candidates) { if (await exists(p)) { LIVE_SESSION = p; break; } }
 if (!LIVE_SESSION) {
   console.error('[capture-content] live-session.mjs not found (looked in ../../diff/scripts/ and ../diff/).');
   console.error('Copy the diff skill\'s live-session.mjs alongside the reskin scripts (SKILL.md § Setup).');
@@ -136,7 +140,7 @@ try { ({ chromium } = await import('playwright')); } catch {
 }
 
 const { script: NORMALIZE, ledger, source: normalizeSource } = await loadNormalize(opts.normalize);
-mkdirSync(opts.out, { recursive: true });
+await mkdir(opts.out, { recursive: true });
 
 const browser = opts.headed ? await launchStealthHeaded(chromium) : await chromium.launch();
 // UA + standard headers + webdriver spoof on the context (live-session) —
@@ -531,7 +535,7 @@ const shot = `${opts.out.replace(/\/$/, '')}/source-full.png`;
 await page.screenshot({ path: shot, fullPage: true });
 
 const out = `${opts.out.replace(/\/$/, '')}/content-model.json`;
-writeFileSync(out, JSON.stringify({
+await writeFile(out, JSON.stringify({
   _provenance: {
     writtenBy: 'stardust:reskin/capture-content.mjs',
     capturedAt: new Date().toISOString(),

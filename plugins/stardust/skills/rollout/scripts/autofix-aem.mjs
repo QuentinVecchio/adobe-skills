@@ -16,7 +16,7 @@
  * Usage: node skills/rollout/scripts/autofix-aem.mjs --project <eds-root>
  *          [--out <rolloutDir>] [--slug <s>] [--check <check>] [--dry-run]
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, basename } from 'node:path';
 import { readJSON, writeJSON, computeScorecard, resolveLocalFile } from './lib.mjs';
 
@@ -30,8 +30,8 @@ if (!PROJECT) { console.error('autofix-aem: --project <eds-root> required (the A
 
 const findingsPath = join(OUT, 'optimize', 'findings.json');
 const scorecardPath = join(OUT, 'optimize', 'scorecard.json');
-const doc = readJSON(findingsPath);
-const pagesDoc = readJSON(join(OUT, 'coverage', 'pages.json'));
+const doc = await readJSON(findingsPath);
+const pagesDoc = await readJSON(join(OUT, 'coverage', 'pages.json'));
 if (!doc) { console.error('autofix-aem: no findings.json — run optimize first.'); process.exit(1); }
 const pageBySlug = new Map(((pagesDoc && pagesDoc.pages) || []).map((p) => [p.slug, p]));
 const contentRoot = join(PROJECT, 'content');
@@ -124,9 +124,9 @@ for (const f of candidates) {
   let file = null; let html = null;
   if (isPage) {
     if (!page) { results.push({ f, outcome: 'no-page' }); continue; }
-    file = resolveLocalFile(contentRoot, page.path);
+    file = await resolveLocalFile(contentRoot, page.path);
     if (!file) { f.autofix = { ...f.autofix, status: 'failed', appliedBy: 'autofix-aem', at: now, detail: `content page not found under ${contentRoot}` }; results.push({ f, outcome: 'no-file' }); continue; }
-    html = fileCache.has(file) ? fileCache.get(file) : readFileSync(file, 'utf8');
+    html = fileCache.has(file) ? fileCache.get(file) : await readFile(file, 'utf8');
   }
 
   const r = fixer(html ?? '', page || { slug: f.scope.ids[0], path: '/', title: '' }, f);
@@ -144,11 +144,11 @@ for (const f of candidates) {
 
 // --- Persist --------------------------------------------------------------------
 if (!DRY) {
-  for (const [file, html] of fileCache) writeFileSync(file, html);
-  writeJSON(findingsPath, doc);
-  const sc = readJSON(scorecardPath, { history: [] });
+  for (const [file, html] of fileCache) await writeFile(file, html);
+  await writeJSON(findingsPath, doc);
+  const sc = await readJSON(scorecardPath, { history: [] });
   const snap = computeScorecard(doc.findings, `autofix-${now}`, now);
-  writeJSON(scorecardPath, { _provenance: { writtenBy: 'stardust:rollout/autofix-aem', writtenAt: now, stardustVersion: (doc._provenance || {}).stardustVersion || '0.0.0' }, current: snap, history: [...(sc.history || []), snap] });
+  await writeJSON(scorecardPath, { _provenance: { writtenBy: 'stardust:rollout/autofix-aem', writtenAt: now, stardustVersion: (doc._provenance || {}).stardustVersion || '0.0.0' }, current: snap, history: [...(sc.history || []), snap] });
 }
 
 // --- Report ---------------------------------------------------------------------

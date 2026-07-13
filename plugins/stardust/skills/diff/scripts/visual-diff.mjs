@@ -64,7 +64,7 @@
 /* eslint-disable import/no-extraneous-dependencies, import/extensions, no-await-in-loop, no-restricted-syntax, brace-style, object-curly-newline, max-len */
 /* standalone dev tool: playwright is a devDependency; sequential page ops use awaited loops by design */
 import { chromium } from 'playwright';
-import { mkdirSync } from 'fs';
+import { mkdir } from 'node:fs/promises';
 import { resolve } from 'path';
 import { resolveProfile } from './diff-profiles.mjs';
 import { REAL_CHROME_UA, isLiveHttpUrl, defaultWaitUntil, launchStealthHeaded, newLiveContext, gotoLive, dismissOverlays } from './live-session.mjs';
@@ -347,7 +347,7 @@ async function main() {
     process.exit(1);
   }
   const prof = resolveProfile(opts.profile);
-  mkdirSync(resolve(opts.out), { recursive: true });
+  await mkdir(resolve(opts.out), { recursive: true });
   const browser = opts.headed ? await launchStealthHeaded(chromium) : await chromium.launch();
   let report;
   try {

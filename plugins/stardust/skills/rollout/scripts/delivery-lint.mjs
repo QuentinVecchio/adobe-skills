@@ -17,7 +17,7 @@
  * Blocks known to run createOptimizedPicture over their images (cross-origin
  * breakage risk) — extend per project via --optimizing-blocks a,b,c.
  */
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 
 function arg(name, fb) { const i = process.argv.indexOf(`--${name}`); return i !== -1 && process.argv[i + 1] ? process.argv[i + 1] : fb; }
 const FILE = arg('file', null);
@@ -26,7 +26,7 @@ const TYPE = arg('type', null); // page | fragment | index — inferred if absen
 const JSON_OUT = process.argv.includes('--json');
 const OPTIMIZING = (arg('optimizing-blocks', 'cards,columns,hero')).split(',').map((s) => s.trim()).filter(Boolean);
 if (!FILE) { console.error('delivery-lint: need --file <html>'); process.exit(2); }
-const html = readFileSync(FILE, 'utf8');
+const html = await readFile(FILE, 'utf8');
 
 function inferType(p) {
   if (!p) return 'page';

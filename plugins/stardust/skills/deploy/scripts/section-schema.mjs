@@ -29,7 +29,7 @@
 
 /* eslint-disable import/no-extraneous-dependencies, import/extensions, no-await-in-loop, no-restricted-syntax, brace-style, object-curly-newline, max-len, no-plusplus */
 import { chromium } from 'playwright';
-import fs from 'fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'path';
 import { resolveProfile } from '../../diff/scripts/diff-profiles.mjs';
 import { inventory } from '../../diff/scripts/content-inventory.mjs';
@@ -139,8 +139,8 @@ async function main() {
   const schema = { source: url, width: opts.width, profile: prof.name, sections };
   const json = JSON.stringify(schema, null, 1);
   if (opts.out) {
-    fs.mkdirSync(path.dirname(opts.out), { recursive: true });
-    fs.writeFileSync(opts.out, `${json}\n`);
+    await mkdir(path.dirname(opts.out), { recursive: true });
+    await writeFile(opts.out, `${json}\n`);
     const totals = sections.map((s) => `${s.section}(${s.items.length} items${s.repeats.length ? `, ${s.repeats.map((r) => `${r.count}×${r.unitSelector}`).join('+')}` : ''})`).join(', ');
     process.stdout.write(`schema → ${opts.out}\n${sections.length} sections: ${totals}\n`);
   } else {

@@ -21,9 +21,11 @@
 //   npm i -D playwright
 //   npx playwright install chromium
 
-import { existsSync, statSync } from 'node:fs';
+import { stat, access } from 'node:fs/promises';
 import { resolve, isAbsolute, join, dirname } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 const dirArg = process.argv[2];
 if (!dirArg) {
@@ -33,7 +35,7 @@ if (!dirArg) {
 
 const ROOT = isAbsolute(dirArg) ? dirArg : resolve(process.cwd(), dirArg);
 const INDEX = join(ROOT, 'index.html');
-if (!existsSync(INDEX) || !statSync(INDEX).isFile()) {
+if (!await exists(INDEX) || !(await stat(INDEX)).isFile()) {
   console.error(`file-protocol-audit: no index.html at ${ROOT}`);
   process.exit(2);
 }
@@ -59,7 +61,7 @@ try {
     if (visited.has(filePath)) continue;
     visited.add(filePath);
 
-    if (!existsSync(filePath)) {
+    if (!await exists(filePath)) {
       findings.push({ from: '(queued)', href: filePath, reason: 'file does not exist on disk' });
       continue;
     }
@@ -102,11 +104,11 @@ try {
         findings.push({ from: filePath, href, reason: 'href resolves outside the migrated tree' });
         continue;
       }
-      if (!existsSync(target)) {
+      if (!await exists(target)) {
         findings.push({ from: filePath, href, reason: `target file does not exist: ${target}` });
         continue;
       }
-      if (statSync(target).isDirectory()) {
+      if ((await stat(target)).isDirectory()) {
         findings.push({ from: filePath, href, reason: `directory-only href will not resolve on file://: ${target}` });
         continue;
       }

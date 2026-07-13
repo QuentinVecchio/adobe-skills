@@ -37,7 +37,7 @@
 /* eslint-disable import/no-extraneous-dependencies, import/extensions, no-restricted-syntax, brace-style, object-curly-newline, max-len */
 import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
-import { readFileSync, writeFileSync, mkdirSync } from 'fs';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'path';
 
 const HELP = `pixel-compare — pixelmatch two stitched full-page PNGs with per-band breakdown
@@ -79,10 +79,10 @@ function cropTo(img, w, h) {
   return o;
 }
 
-function main() {
+async function main() {
   const { aPath, bPath, opts } = parseArgs(process.argv);
-  const a = PNG.sync.read(readFileSync(aPath));
-  const b = PNG.sync.read(readFileSync(bPath));
+  const a = PNG.sync.read(await readFile(aPath));
+  const b = PNG.sync.read(await readFile(bPath));
   const w = Math.min(a.width, b.width);
   const h = Math.min(a.height, b.height);
   const heightDelta = a.height - b.height;
@@ -91,8 +91,8 @@ function main() {
   const cb = cropTo(b, w, h);
   const diff = new PNG({ width: w, height: h });
   const n = pixelmatch(ca.data, cb.data, diff.data, w, h, { threshold: opts.pmThreshold });
-  mkdirSync(dirname(opts.out), { recursive: true });
-  writeFileSync(opts.out, PNG.sync.write(diff));
+  await mkdir(dirname(opts.out), { recursive: true });
+  await writeFile(opts.out, PNG.sync.write(diff));
   const pct = (100 * n) / (w * h);
 
   // Per-band breakdown: count pixelmatch's red diff pixels (anti-aliased
@@ -125,4 +125,4 @@ function main() {
   process.exit(pass ? 0 : 2);
 }
 
-try { main(); } catch (e) { console.error(`pixel-compare error: ${e.message}`); process.exit(1); }
+try { await main(); } catch (e) { console.error(`pixel-compare error: ${e.message}`); process.exit(1); }

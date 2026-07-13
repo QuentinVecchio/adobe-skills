@@ -39,9 +39,11 @@
 
 /* eslint-disable import/no-extraneous-dependencies, import/extensions, no-await-in-loop, no-restricted-syntax, brace-style, object-curly-newline, max-len, no-plusplus, no-continue */
 import { chromium } from 'playwright';
-import fs from 'fs';
+import { access, readFile } from 'node:fs/promises';
 import { resolveProfile } from '../../diff/scripts/diff-profiles.mjs';
 import { inventory, diffInventories, summarise } from '../../diff/scripts/content-inventory.mjs';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 function parseArgs(argv) {
   const [, , proto, content, ...rest] = argv;
@@ -59,10 +61,11 @@ function parseArgs(argv) {
   return { proto, content, opts };
 }
 
-const firstExisting = (cands, kind) => {
-  const hit = cands.find((p) => fs.existsSync(p));
-  if (!hit) throw new Error(`no ${kind} found (tried ${cands.join(', ')}) — pass it explicitly`);
-  return hit;
+const firstExisting = async (cands, kind) => {
+  for (const p of cands) {
+    if (await exists(p)) return p;
+  }
+  throw new Error(`no ${kind} found (tried ${cands.join(', ')}) — pass it explicitly`);
 };
 
 // In the PROTOTYPE page: tag each section matching a block with data-rt="<name>-<i>".
@@ -135,10 +138,10 @@ async function main() {
   const prof = resolveProfile(opts.profile);
   const rtProf = { ...prof, fontDelta: Infinity }; // structure only — no FONT FORK in the harness
 
-  const stylesPath = opts.styles || firstExisting(['eds/styles/styles.css', 'styles/styles.css'], 'styles.css');
-  const blocksDir = opts.blocksDir || firstExisting(['eds/blocks', 'blocks'], 'blocks dir');
+  const stylesPath = opts.styles || await firstExisting(['eds/styles/styles.css', 'styles/styles.css'], 'styles.css');
+  const blocksDir = opts.blocksDir || await firstExisting(['eds/blocks', 'blocks'], 'blocks dir');
 
-  const raw = fs.readFileSync(content, 'utf8');
+  const raw = await readFile(content, 'utf8');
   const mainMatch = raw.match(/<main>([\s\S]*?)<\/main>/);
   if (!mainMatch) throw new Error(`${content} has no <main> element`);
   const mainHtml = mainMatch[1];
@@ -153,7 +156,7 @@ async function main() {
   try {
     // ── harness: authored content + foundation/block CSS, decorate locally ──
     const harness = await browser.newPage({ viewport: { width: opts.width, height: 1000 }, reducedMotion: 'reduce' });
-    const styles = fs.readFileSync(stylesPath, 'utf8');
+    const styles = await readFile(stylesPath, 'utf8');
     // First pass with no block CSS just to discover block names when --blocks omitted.
     await harness.setContent(`<!doctype html><html><head><meta charset="utf-8"></head><body><main>${mainHtml}</main></body></html>`);
     await harness.evaluate(dropMetadata);
@@ -161,7 +164,9 @@ async function main() {
     const names = opts.blocks || Object.keys(discovered);
     if (!names.length) throw new Error('no block divs found in the content page');
 
-    const blockCss = names.map((n) => { try { return fs.readFileSync(`${blocksDir}/${n}/${n}.css`, 'utf8'); } catch { return ''; } }).join('\n');
+    const blockCss = (await Promise.all(names.map(async (n) => {
+      try { return await readFile(`${blocksDir}/${n}/${n}.css`, 'utf8'); } catch { return ''; }
+    }))).join('\n');
     await harness.setContent(
       `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}main .section{padding:0}${styles}\n${blockCss}</style></head><body><main>${mainHtml}</main></body></html>`,
       { waitUntil: 'networkidle' },
@@ -172,7 +177,7 @@ async function main() {
     const withJs = [];
     for (const name of names) {
       let js;
-      try { js = fs.readFileSync(`${blocksDir}/${name}/${name}.js`, 'utf8'); } catch { continue; } // CSS-only block: nothing to decode
+      try { js = await readFile(`${blocksDir}/${name}/${name}.js`, 'utf8'); } catch { continue; } // CSS-only block: nothing to decode
       withJs.push(name);
       await harness.addScriptTag({ content: `window.__b=window.__b||{};window.__b[${JSON.stringify(name)}]=(function(){${js.replace(/export default\s+/, '')}\nreturn decorate;})();` });
     }

@@ -17,32 +17,32 @@
  * Usage: node skills/rollout/scripts/dashboard.mjs [--out <rolloutDir>]
  */
 import { join } from 'node:path';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { readJSON, writeJSON } from './lib.mjs';
 
 const i = process.argv.indexOf('--out');
 const OUT = i !== -1 && process.argv[i + 1] ? process.argv[i + 1] : 'stardust/rollout';
 
-const config = readJSON(join(OUT, 'rollout.json'), {});
-const pagesDoc = readJSON(join(OUT, 'coverage', 'pages.json'));
+const config = await readJSON(join(OUT, 'rollout.json'), {});
+const pagesDoc = await readJSON(join(OUT, 'coverage', 'pages.json'));
 if (!pagesDoc) { console.error('rollout dashboard: run inventory.mjs first.'); process.exit(1); }
 const covPages = pagesDoc.pages || [];
-const templates = (readJSON(join(OUT, 'coverage', 'templates.json'), {}).templates) || [];
-const blocks = (readJSON(join(OUT, 'coverage', 'blocks.json'), {}).blocks) || [];
-const findingsDoc = readJSON(join(OUT, 'optimize', 'findings.json'), { findings: [], runs: [] });
-const scorecard = readJSON(join(OUT, 'optimize', 'scorecard.json'), null);
-const state = readJSON(join(OUT, '..', 'state.json'), null); // agnostic lifecycle (optional)
+const templates = ((await readJSON(join(OUT, 'coverage', 'templates.json'), {})).templates) || [];
+const blocks = ((await readJSON(join(OUT, 'coverage', 'blocks.json'), {})).blocks) || [];
+const findingsDoc = await readJSON(join(OUT, 'optimize', 'findings.json'), { findings: [], runs: [] });
+const scorecard = await readJSON(join(OUT, 'optimize', 'scorecard.json'), null);
+const state = await readJSON(join(OUT, '..', 'state.json'), null); // agnostic lifecycle (optional)
 const findings = findingsDoc.findings || [];
 const optimizeRan = (findingsDoc.runs || []).length > 0;
 
 // ---- design identity: read brand tokens from a migrated page's :root -----------
-function readIdentity() {
+async function readIdentity() {
   const d = { bg: '#ffffff', fg: '#1a1f26', accent: '#147aff', heading: 'Georgia, serif', body: '-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif', radius: '10px', maxw: '1100px' };
   // Scan migrated pages (home first) for one that actually exposes a :root token block.
   const candidates = covPages.filter((p) => p.source && p.source.migratedHtml)
     .sort((a, b) => (a.path === '/' ? -1 : 0) - (b.path === '/' ? -1 : 0));
   for (const c of candidates) {
-    let html; try { html = readFileSync(c.source.migratedHtml, 'utf8'); } catch { continue; }
+    let html; try { html = await readFile(c.source.migratedHtml, 'utf8'); } catch { continue; }
     const root = (html.match(/:root\s*\{([\s\S]*?)\}/) || [])[1];
     if (!root) continue;
     const clean = root.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -151,9 +151,9 @@ const snapshot = {
 };
 
 const dashDir = join(OUT, 'dashboard');
-mkdirSync(dashDir, { recursive: true });
-writeJSON(join(dashDir, 'data.json'), snapshot);
-writeFileSync(join(dashDir, 'index.html'), render(snapshot, tree, readIdentity()));
+await mkdir(dashDir, { recursive: true });
+await writeJSON(join(dashDir, 'data.json'), snapshot);
+await writeFile(join(dashDir, 'index.html'), render(snapshot, tree, await readIdentity()));
 
 console.log(`rollout dashboard → ${join(dashDir, 'index.html')}`);
 console.log('='.repeat(60));

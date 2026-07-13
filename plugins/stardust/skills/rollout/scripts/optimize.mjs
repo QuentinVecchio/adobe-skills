@@ -19,9 +19,11 @@
  *          [--slug <s>] [--all] [--out <rolloutDir>]
  */
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readJSON, writeJSON, loadPageHTML, computeScorecard, autofixFor, ASSESSED_BY_BASELINE } from './lib.mjs';
+
+async function exists(p) { try { await access(p); return true; } catch { return false; } }
 
 function arg(name, fallback) { const i = process.argv.indexOf(`--${name}`); return i !== -1 && process.argv[i + 1] ? process.argv[i + 1] : fallback; }
 const OUT = arg('out', 'stardust/rollout');
@@ -33,9 +35,9 @@ const SOURCE = 'rollout:baseline';
 const ASSESSED = ASSESSED_BY_BASELINE;
 const PHASE_FOR = { 'platform-migration': 'deploy', 'design-pass': 'migrate', 'out-of-scope': 'rollout' };
 
-const config = readJSON(join(OUT, 'rollout.json'), {});
+const config = await readJSON(join(OUT, 'rollout.json'), {});
 const BASE = arg('base', (config.site && config.site.liveHost) ? `https://${config.site.liveHost}` : null);
-const pagesDoc = readJSON(join(OUT, 'coverage', 'pages.json'));
+const pagesDoc = await readJSON(join(OUT, 'coverage', 'pages.json'));
 if (!pagesDoc) { console.error('rollout optimize: run inventory.mjs first.'); process.exit(1); }
 if (!ROOT && !BASE) { console.error('rollout optimize: need --base <url> or --root <dir> (or set site.liveHost).'); process.exit(2); }
 const pages = pagesDoc.pages || [];
@@ -69,7 +71,7 @@ function detectPage(html, slug) {
   return f;
 }
 
-function detectSite(loaded) {
+async function detectSite(loaded) {
   const f = [];
   // cross-page title / description uniqueness
   const byTitle = new Map(); const byDesc = new Map();
@@ -80,7 +82,7 @@ function detectSite(loaded) {
   for (const [title, slugs] of byTitle) if (slugs.length > 1) f.push(mk('cross-page', 'duplicate-title', 'P2', 'design-pass', 'page', slugs, `${slugs.length} pages share <title> "${title.slice(0, 40)}"`, 'Give each page a unique title upstream (migrate metadata).'));
   for (const [, slugs] of byDesc) if (slugs.length > 1) f.push(mk('cross-page', 'duplicate-description', 'P3', 'design-pass', 'page', slugs, `${slugs.length} pages share a meta description`, 'Write per-page descriptions upstream.'));
   // sitemap present
-  const sitemapLocal = existsSync(join(OUT, 'site', 'sitemap.xml'));
+  const sitemapLocal = await exists(join(OUT, 'site', 'sitemap.xml'));
   if (!sitemapLocal) f.push(mk('seo', 'sitemap', 'P2', 'platform-migration', 'site', ['*'], 'no sitemap.xml assembled', 'Run assemble.mjs and deploy the sitemap.'));
   return f;
 }
@@ -103,12 +105,12 @@ for (const p of target) {
   detected.push(...detectPage(r.body, p.slug));
 }
 const ranSite = target.length === pages.length || ALL || !onlySlug;
-if (ranSite) detected.push(...detectSite(loaded));
+if (ranSite) detected.push(...(await detectSite(loaded)));
 
 // --- Merge with prior findings (detect -> fix -> verify) -----------------------
 const findingsPath = join(OUT, 'optimize', 'findings.json');
 const scorecardPath = join(OUT, 'optimize', 'scorecard.json');
-const prior = readJSON(findingsPath, { runs: [], findings: [] });
+const prior = await readJSON(findingsPath, { runs: [], findings: [] });
 const priorById = new Map((prior.findings || []).map((x) => [x.id, x]));
 const detectedById = new Map(detected.map((d) => [d.id, d]));
 const now = new Date().toISOString();
@@ -149,15 +151,15 @@ const sevRank = { P1: 0, P2: 1, P3: 2 };
 out.sort((a, b) => (sevRank[a.severity] - sevRank[b.severity]) || a.id.localeCompare(b.id));
 
 const runs = [...(prior.runs || []), { id: runId, at: now, scopePages: [...inspectedSlugs].sort(), layersRun: ASSESSED, trigger: onlySlug ? 'reverify' : 'deliver', source: ROOT ? `root:${ROOT}` : BASE }];
-writeJSON(findingsPath, { _provenance: { writtenBy: 'stardust:rollout/optimize', writtenAt: now, stardustVersion: (config._provenance || {}).stardustVersion || '0.0.0' }, runs, findings: out });
+await writeJSON(findingsPath, { _provenance: { writtenBy: 'stardust:rollout/optimize', writtenAt: now, stardustVersion: (config._provenance || {}).stardustVersion || '0.0.0' }, runs, findings: out });
 
 // --- Scorecard (over ALL sources in the ledger, not just baseline) -------------
 const open = out.filter((x) => x.status === 'open' || x.status === 'in-progress');
 const snapshot = computeScorecard(out, runId, now);
 const dimensions = snapshot.dimensions;
 const overall = snapshot.overall;
-const priorSc = readJSON(scorecardPath, { history: [] });
-writeJSON(scorecardPath, { _provenance: { writtenBy: 'stardust:rollout/optimize', writtenAt: now, stardustVersion: (config._provenance || {}).stardustVersion || '0.0.0' }, current: snapshot, history: [...(priorSc.history || []), snapshot] });
+const priorSc = await readJSON(scorecardPath, { history: [] });
+await writeJSON(scorecardPath, { _provenance: { writtenBy: 'stardust:rollout/optimize', writtenAt: now, stardustVersion: (config._provenance || {}).stardustVersion || '0.0.0' }, current: snapshot, history: [...(priorSc.history || []), snapshot] });
 
 // --- Report + gate -------------------------------------------------------------
 const openP1 = open.filter((x) => x.severity === 'P1');

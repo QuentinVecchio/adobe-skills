@@ -9,19 +9,21 @@
  *   node render-harness.mjs <content/path.html> <out.png> <block-name> [block-name ...]
  */
 import { chromium } from 'playwright';
-import fs from 'fs';
+import { readFile } from 'node:fs/promises';
 const contentPath = process.argv[2], out = process.argv[3];
 const blocks = process.argv.slice(4);
-const raw = fs.readFileSync(contentPath, 'utf8');
+const raw = await readFile(contentPath, 'utf8');
 const main = raw.match(/<main>([\s\S]*?)<\/main>/)[1]
   .replace(/<div class="metadata">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/, ''); // drop metadata block
-const styles = fs.readFileSync('eds/styles/styles.css', 'utf8');
-const blockCss = blocks.map((n) => { try { return fs.readFileSync(`eds/blocks/${n}/${n}.css`, 'utf8'); } catch { return ''; } }).join('\n');
+const styles = await readFile('eds/styles/styles.css', 'utf8');
+const blockCss = (await Promise.all(blocks.map(async (n) => {
+  try { return await readFile(`eds/blocks/${n}/${n}.css`, 'utf8'); } catch { return ''; }
+}))).join('\n');
 const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 1280, height: 900 } });
 await p.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}main .section{padding:0}${styles}\n${blockCss}</style></head><body><main>${main}</main></body></html>`, { waitUntil: 'networkidle' });
 for (const name of blocks) {
-  const js = fs.readFileSync(`eds/blocks/${name}/${name}.js`, 'utf8').replace(/export default\s+/, '');
+  const js = (await readFile(`eds/blocks/${name}/${name}.js`, 'utf8')).replace(/export default\s+/, '');
   await p.addScriptTag({ content: `window.__b=window.__b||{};window.__b[${JSON.stringify(name)}]=(function(){${js}\nreturn decorate;})();` });
 }
 await p.evaluate((names) => {
