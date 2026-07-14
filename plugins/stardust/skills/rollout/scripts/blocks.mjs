@@ -21,16 +21,17 @@ import { readJSON, writeJSON, edsName, kindOf, blockCounts } from './lib.mjs';
 
 const i = process.argv.indexOf('--out');
 const OUT = i !== -1 && process.argv[i + 1] ? process.argv[i + 1] : 'stardust/rollout';
-const STARDUST_VERSION = (readJSON(join(OUT, 'rollout.json'), {})._provenance || {}).stardustVersion || '0.0.0';
+const STARDUST_VERSION = ((await readJSON(join(OUT, 'rollout.json'), {}))._provenance || {}).stardustVersion || '0.0.0';
 
-const pagesDoc = readJSON(join(OUT, 'coverage', 'pages.json'));
+const pagesDoc = await readJSON(join(OUT, 'coverage', 'pages.json'));
 if (!pagesDoc) {
   console.error(`rollout blocks: ${join(OUT, 'coverage', 'pages.json')} not found — run inventory.mjs first.`);
   process.exit(1);
 }
 const pages = pagesDoc.pages || [];
 const blocksPath = join(OUT, 'coverage', 'blocks.json');
-const prior = new Map(((readJSON(blocksPath, { blocks: [] }) || {}).blocks || []).map((b) => [b.id, b]));
+const priorDoc = (await readJSON(blocksPath, { blocks: [] })) || {};
+const prior = new Map((priorDoc.blocks || []).map((b) => [b.id, b]));
 
 // Aggregate block instances across pages.
 const agg = new Map(); // id -> { templates:Set, pages:[], count }
@@ -72,7 +73,7 @@ const blocks = [...agg.entries()].map(([id, a]) => {
   };
 }).sort((x, y) => x.id.localeCompare(y.id));
 
-writeJSON(blocksPath, {
+await writeJSON(blocksPath, {
   _provenance: { writtenBy: 'stardust:rollout/blocks', writtenAt: now, readArtifacts: [join(OUT, 'coverage', 'pages.json')], stardustVersion: STARDUST_VERSION },
   generatedAt: now,
   blocks,
@@ -80,10 +81,10 @@ writeJSON(blocksPath, {
 
 // Refresh the block counts in rollout.json.
 const configPath = join(OUT, 'rollout.json');
-const config = readJSON(configPath);
+const config = await readJSON(configPath);
 if (config) {
   config.lastRun = { ...(config.lastRun || {}), blocks: blockCounts(blocks) };
-  writeJSON(configPath, config);
+  await writeJSON(configPath, config);
 }
 
 const modules = blocks.filter((b) => b.kind === 'module');

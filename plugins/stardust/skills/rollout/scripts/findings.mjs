@@ -24,17 +24,17 @@ const OUT = arg('out', 'stardust/rollout');
 const findingsPath = join(OUT, 'optimize', 'findings.json');
 const scorecardPath = join(OUT, 'optimize', 'scorecard.json');
 const now = new Date().toISOString();
-const version = (readJSON(join(OUT, 'rollout.json'), {})._provenance || {}).stardustVersion || '0.0.0';
+const version = ((await readJSON(join(OUT, 'rollout.json'), {}))._provenance || {}).stardustVersion || '0.0.0';
 
-function loadDoc() {
+async function loadDoc() {
   return readJSON(findingsPath, { _provenance: { writtenBy: 'stardust:rollout', writtenAt: now, stardustVersion: version }, runs: [], findings: [] });
 }
-function persist(doc) {
+async function persist(doc) {
   doc._provenance = { writtenBy: 'stardust:rollout/findings', writtenAt: now, stardustVersion: version };
-  writeJSON(findingsPath, doc);
-  const sc = readJSON(scorecardPath, { history: [] });
+  await writeJSON(findingsPath, doc);
+  const sc = await readJSON(scorecardPath, { history: [] });
   const snap = computeScorecard(doc.findings, (doc.runs.at(-1) || {}).id || 'record', now);
-  writeJSON(scorecardPath, { _provenance: { writtenBy: 'stardust:rollout/findings', writtenAt: now, stardustVersion: version }, current: snap, history: sc.history || [] });
+  await writeJSON(scorecardPath, { _provenance: { writtenBy: 'stardust:rollout/findings', writtenAt: now, stardustVersion: version }, current: snap, history: sc.history || [] });
   return snap;
 }
 
@@ -59,7 +59,7 @@ if (cmd === 'record') {
 
   const scopeIds = ids.length ? ids : ['*'];
   const id = `f-${createHash('sha1').update(`${source}|${layer}|${check}|${level}|${[...scopeIds].sort().join(',')}`).digest('hex').slice(0, 10)}`;
-  const doc = loadDoc();
+  const doc = await loadDoc();
   const existing = doc.findings.find((f) => f.id === id);
   if (existing && (existing.status === 'accepted' || existing.status === 'wontfix')) {
     console.log(`record: ${id} is ${existing.status} — left unchanged.`); process.exit(0);
@@ -70,7 +70,7 @@ if (cmd === 'record') {
     resolvedBy: null, firstSeenRun: (existing && existing.firstSeenRun) || 'recorded',
   };
   doc.findings = [...doc.findings.filter((f) => f.id !== id), finding].sort((a, b) => a.id.localeCompare(b.id));
-  const snap = persist(doc);
+  const snap = await persist(doc);
   console.log(`recorded ${id}  ${source} ${layer}/${check} ${severity}  → open   (health ${snap.overall}/100)`);
   process.exit(0);
 }
@@ -82,12 +82,12 @@ if (cmd === 'resolve') {
   if (!id || !['fixed', 'accepted', 'wontfix', 'open', 'in-progress'].includes(status)) {
     console.error('resolve <id> --status fixed|accepted|wontfix|open|in-progress [--note "…"]'); process.exit(2);
   }
-  const doc = loadDoc();
+  const doc = await loadDoc();
   const f = doc.findings.find((x) => x.id === id);
   if (!f) { console.error(`resolve: no finding ${id}`); process.exit(1); }
   f.status = status;
   f.resolvedBy = (status === 'fixed') ? { phase: 'rollout', at: now, note: note || 'manually resolved' } : f.resolvedBy;
-  const snap = persist(doc);
+  const snap = await persist(doc);
   console.log(`${id} → ${status}   (health ${snap.overall}/100, open P1 ${snap.severity.P1})`);
   process.exit(0);
 }

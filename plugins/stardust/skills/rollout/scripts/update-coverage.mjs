@@ -32,20 +32,20 @@ const templatesPath = join(OUT, 'coverage', 'templates.json');
 const configPath = join(OUT, 'rollout.json');
 const now = new Date().toISOString();
 
-function reRoll() {
-  const pagesDoc = readJSON(pagesPath);
-  const blocksDoc = readJSON(blocksPath);
-  const tDoc = readJSON(templatesPath);
-  const config = readJSON(configPath);
+async function reRoll() {
+  const pagesDoc = await readJSON(pagesPath);
+  const blocksDoc = await readJSON(blocksPath);
+  const tDoc = await readJSON(templatesPath);
+  const config = await readJSON(configPath);
   const pages = (pagesDoc && pagesDoc.pages) || [];
-  if (tDoc) { rollupTemplates(tDoc, pages); tDoc.generatedAt = now; writeJSON(templatesPath, tDoc); }
-  if (config) { rollupConfig(config, pages, blocksDoc && blocksDoc.blocks, now); writeJSON(configPath, config); }
+  if (tDoc) { rollupTemplates(tDoc, pages); tDoc.generatedAt = now; await writeJSON(templatesPath, tDoc); }
+  if (config) { rollupConfig(config, pages, blocksDoc && blocksDoc.blocks, now); await writeJSON(configPath, config); }
 }
 
 if (blockId) {
   const STATUSES = ['pending', 'converted', 'deployed', 'verified', 'failed'];
   if (!status || !STATUSES.includes(status)) { console.error(`block status must be one of ${STATUSES.join('|')}`); process.exit(2); }
-  const doc = readJSON(blocksPath);
+  const doc = await readJSON(blocksPath);
   if (!doc) { console.error(`rollout: ${blocksPath} not found — run blocks.mjs first.`); process.exit(1); }
   const b = (doc.blocks || []).find((x) => x.id === blockId);
   if (!b) { console.error(`rollout: no block "${blockId}".`); process.exit(1); }
@@ -55,8 +55,8 @@ if (blockId) {
   if (edsNameArg) b.delivery.edsBlockName = edsNameArg;
   if (status === 'converted') b.delivery.convertedAt = now;
   doc.generatedAt = now;
-  writeJSON(blocksPath, doc);
-  reRoll();
+  await writeJSON(blocksPath, doc);
+  await reRoll();
   console.log(`block ${blockId} → ${status}`);
   process.exit(0);
 }
@@ -68,7 +68,7 @@ if (!slug || !status || !STATUSES.includes(status)) {
   console.error('   or: update-coverage.mjs --block <id> --status <pending|converted|deployed|verified|failed> [--eds-name <n>]');
   process.exit(2);
 }
-const doc = readJSON(pagesPath);
+const doc = await readJSON(pagesPath);
 if (!doc) { console.error(`rollout: ${pagesPath} not found — run inventory.mjs first.`); process.exit(1); }
 const page = (doc.pages || []).find((p) => p.slug === slug);
 if (!page) { console.error(`rollout: no page with slug "${slug}".`); process.exit(1); }
@@ -80,9 +80,9 @@ if (status === 'deployed') { page.delivery.deployedAt = now; if (url) page.deliv
 if (status === 'verified') { page.delivery.verifiedAt = now; if (url) page.delivery.deployedUrl = url; }
 page.delivery.error = status === 'failed' ? (arg('error', 'unspecified')) : null;
 doc.generatedAt = now;
-writeJSON(pagesPath, doc);
-reRoll();
+await writeJSON(pagesPath, doc);
+await reRoll();
 
-const config = readJSON(configPath);
+const config = await readJSON(configPath);
 const c = config && config.lastRun && config.lastRun.pages;
 console.log(`${slug} → ${status}${c ? `   (${c.verified} verified / ${c.deployed} deployed / ${c.pending + c.stale} remaining of ${c.total})` : ''}`);

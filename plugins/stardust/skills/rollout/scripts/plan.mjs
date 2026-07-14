@@ -22,9 +22,9 @@ import { readJSON, writeJSON } from './lib.mjs';
 const OUT = (() => { const i = process.argv.indexOf('--out'); return i !== -1 && process.argv[i + 1] ? process.argv[i + 1] : 'stardust/rollout'; })();
 const PENDING_ONLY = process.argv.includes('--pending-only');
 
-const pagesDoc = readJSON(join(OUT, 'coverage', 'pages.json'));
-const tmplDoc = readJSON(join(OUT, 'coverage', 'templates.json'));
-const blocksDoc = readJSON(join(OUT, 'coverage', 'blocks.json'));
+const pagesDoc = await readJSON(join(OUT, 'coverage', 'pages.json'));
+const tmplDoc = await readJSON(join(OUT, 'coverage', 'templates.json'));
+const blocksDoc = await readJSON(join(OUT, 'coverage', 'blocks.json'));
 if (!pagesDoc || !blocksDoc) {
   console.error('rollout plan: run inventory.mjs then blocks.mjs first.');
   process.exit(1);
@@ -79,7 +79,7 @@ const plan = {
   deliveryOrder: steps.map((s) => s.slug),
   steps: PENDING_ONLY ? steps.filter((s) => ['pending', 'stale', 'failed'].includes(s.status)) : steps,
 };
-writeJSON(join(OUT, 'plan.json'), plan);
+await writeJSON(join(OUT, 'plan.json'), plan);
 
 // --- Readable plan ---------------------------------------------------------------
 console.log(`rollout plan → ${join(OUT, 'plan.json')}`);
